@@ -2,7 +2,8 @@ namespace Wingsuit;
 
 // For other mods (the Wright Flyer, the balloon): read through AppDomain data, no reference to this dll needed.
 //   var api = AppDomain.CurrentDomain.GetData("wingsuit.api") as Dictionary<string, object>;
-//   (Func<bool>)api["HasSuit"], (Func<bool>)api["Flying"], (Func<Vector3, bool>)api["Deploy"], (Action<Action<bool>>)api["OnFlying"]
+//   (Func<bool>)api["HasSuit"], (Func<bool>)api["Flying"], (Func<Vector3, bool>)api["Deploy"], (Action<Action<bool>>)api["OnFlying"],
+//   (Action)api["Fold"] (1.1.2: closes the suit at once, no harm, for a seat that catches the player mid-air)
 public static class Api
 {
     public static bool HasSuit => Suit.Owned;
@@ -15,6 +16,12 @@ public static class Api
         if (Flight.Flying || !Suit.Owned) return false;
         Flight.Begin(velocity, true);
         return Flight.Flying;
+    }
+
+    // Closes the suit at once without harm: the player is being put somewhere else (a seat in something that flies).
+    public static void Fold()
+    {
+        if (Flight.Flying) Flight.Abort();
     }
 
     public static void Raise(bool flying)
@@ -31,6 +38,7 @@ public static class Api
             ["Flying"] = (Func<bool>)(() => Flying),
             ["Deploy"] = (Func<Vector3, bool>)Deploy,
             ["OnFlying"] = (Action<Action<bool>>)(a => Changed += a),
+            ["Fold"] = (Action)Fold,
         });
     }
 }

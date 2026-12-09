@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2
+- Works with the Wright Flyer: jump out of the flyer and the suit opens; glide back and take a seat and it folds away on its own.
+- For other mods: the shared API can now fold the suit at once, without harm.
+
 ## 1.1.1
 - Multiplayer fix: other players' wings now stay on their arms. Before, the cloth trailed a few metres behind anyone else flying, so it looked like they flew with no wings.
 
