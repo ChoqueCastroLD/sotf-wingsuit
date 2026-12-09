@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.3
+- Settings: the "Controls legend" description now says what it does: it shows the key that opens the wings while you fall.
+
 ## 1.1.2
 - Works with the Wright Flyer: jump out of the flyer and the suit opens; glide back and take a seat and it folds away on its own.
 - For other mods: the shared API can now fold the suit at once, without harm.
