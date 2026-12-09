@@ -75,6 +75,8 @@ public static class Core
         if (!InGame || !LocalPlayer.Transform) return;
         Fx.Late();
         Wings.Late();
+        Flyers.Late();
+        Trails.Late();
     }
 
     static void Enter()
@@ -92,6 +94,7 @@ public static class Core
         Flyers.Clear();
         Wings.Clear();
         Fx.Clear();
+        Trails.Clear();
         Legend.Clear();
     }
 

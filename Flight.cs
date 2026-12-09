@@ -7,20 +7,24 @@ namespace Wingsuit;
 // How the suit flies. Everything here is tunable from the console (wingsuit_tune).
 public static class Tune
 {
-    // Lift and drag per (m/s)^2: a glide of about 2.5 to 1 at 30 m/s with the wings spread.
-    public static float Lift = 0.0101f, Drag = 0.00405f, Cd0 = 0.4f, Induced = 0.6f;
-    // Lift coefficients: neutral, nose down (W), nose up (S), tucked (Shift), flare (Space).
-    public static float ClNeutral = 1f, ClDive = 0.3f, ClSlow = 1.4f, ClTuck = 0.2f, ClFlare = 1.8f;
-    public static float Cd0Tuck = 0.22f, FlareDrag = 1.8f, FlareTime = 2f, ClRate = 2.5f;
-    // Turning: bank from the keys, and toward where you look.
-    public static float BankKeys = 55, BankLook = 1.1f, BankMax = 65, BankRate = 120;
-    public static float MaxSpeed = 60, MaxLiftG = 2.5f;
+    // The flight follows the eyes, like a game's elytra: look down to dive and gather speed, look up to climb on that
+    // speed until it runs out, look aside to turn. Worked out in steps of 1/20 s, in metres scaled by Scale.
+    public static float Scale = 0.85f, Gravity = 0.08f, Rise = 0.75f, Trade = 0.1f, Climb = 0.04f, ClimbGain = 2.4f, Follow = 0.1f;
+    // A suit falls with grace, it does not climb: a pull-up can take you at most this far above where the wings opened
+    // (softening over the last Soft metres).
+    public static float Ceiling = 10, Soft = 6;
+    public static float DampSide = 0.99f, DampUp = 0.98f;
+    // The keys only nudge: A/D turn the heading this many degrees, W/S tip the nose this many.
+    public static float KeyYaw = 30, KeyPitch = 18;
+    // Shift: a push along the look (m/s^2) up to Boost speed; Ctrl: air brake (share of speed lost per second).
+    public static float Push = 9, Boost = 52, Brake = 0.9f;
+    public static float MaxSpeed = 62, BankK = 0.55f, BankMax = 60;
     // 1 = real speeds. Lower it on slow PCs: the world must stream in ahead of you.
     public static float SpeedScale = 1;
     // When the suit may open: fallen this far, falling this fast, this much air below.
     public static float MinDrop = 3, MinFall = 5, MinClear = 6;
-    // Landing: below these, a flare landing (no harm).
-    public static float SoftSpeed = 15, FlareSoftSpeed = 23, SoftSink = 7, HardSpeed = 30, Runout = 7;
+    // Landing: below these, a soft landing (no harm); braking (Ctrl) allows a little faster.
+    public static float SoftSpeed = 18, FlareSoftSpeed = 26, SoftSink = 8, HardSpeed = 32, Runout = 7;
     public static float DeployTime = 0.35f;
     public static bool TestFlare;  // held by the test harness
 }
@@ -39,7 +43,9 @@ public static class Flight
     public static float Grace;
     static float _peakY, _nextRay, _since;
     static Vector3 _pre;
-    static bool _airborne, _locked, _have;
+    static bool _airborne, _locked, _have, _reopen;
+    static Vector3 _lastFlat;
+    static float _startY;
     static Vector3 _set;
     static PlayerKnightVAction _knight;
 
@@ -94,6 +100,7 @@ public static class Flight
         if (fpc.Grounded || LocalPlayer.InWater)
         {
             _airborne = false;
+            _reopen = false;
             return;
         }
         if (!_airborne)
@@ -112,10 +119,10 @@ public static class Flight
             Clear = Below(pos);
         }
         var vy = LocalPlayer.Rigidbody.velocity.y;
-        Offer = _peakY - pos.y >= Tune.MinDrop && vy < -Tune.MinFall && Clear >= Tune.MinClear && !Busy()
+        Offer = (_reopen || _peakY - pos.y >= Tune.MinDrop && vy < -Tune.MinFall) && Clear >= Tune.MinClear && !Busy()
                 && !(LocalPlayer.Animator && (LocalPlayer.Animator.GetBool(ZipHash) || LocalPlayer.Animator.GetBool(HangHash)));
         if (!Offer) return;
-        if (Config.AutoDeploy && _peakY - pos.y >= 5 || Input.Jump.WasPressedThisFrame()) Begin(LocalPlayer.Rigidbody.velocity, false);
+        if (Config.AutoDeploy && !_reopen && _peakY - pos.y >= 5 || Input.Jump.WasPressedThisFrame()) Begin(LocalPlayer.Rigidbody.velocity, false);
     }
 
     public static class Input
@@ -125,6 +132,15 @@ public static class Flight
         {
             try { return Mathf.Clamp(a.ReadValue<float>(), -1, 1); }
             catch { return 0; }
+        }
+
+        // The air brake: Ctrl (or whatever crouch is bound to).
+        public static bool Brake()
+        {
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed)) return true;
+            try { return Sons.Input.InputSystem.InputMapping.@default.Crouch.IsPressed(); }
+            catch { return false; }
         }
     }
 
@@ -143,6 +159,7 @@ public static class Flight
         Tuck = Dive = Flare = 0;
         _have = false;
         Clear = Below(LocalPlayer.Transform.position);
+        _startY = LocalPlayer.Transform.position.y;
         LocalPlayer.Rigidbody.velocity = V;
         var fpc = Fpc;
         fpc.SetDisabledGravity(true);
@@ -153,6 +170,7 @@ public static class Flight
         LocalPlayer.CamFollowHead.stopAllCameraShake();
         Pose.Begin();
         Fx.Begin();
+        Altimeter.Begin();
         Net.Start();
         Api.Raise(true);
     }
@@ -188,7 +206,8 @@ public static class Flight
             return;
         }
         var map = Sons.Input.InputSystem.InputMapping.@default;
-        if (map.Crouch.WasPressedThisFrame())
+        // Jump folds the wings: a plain fall, and Jump again opens them.
+        if (map.Jump.WasPressedThisFrame() && Deploy >= 1)
         {
             End(Outcome.Cut, 0);
             return;
@@ -263,68 +282,100 @@ public static class Flight
             Fx.Scrape(hit);
             V = _pre;
         }
-        else if (Fpc.Grounded && Deploy >= 1 && Clear < 4 || V.sqrMagnitude < 9 && Deploy >= 1)
+        else if (Deploy >= 1 && (Fpc.Grounded && Clear < 4 || V.sqrMagnitude < 9 && Clear < 2.5f))
         {
             Touchdown(V);
             return;
         }
 
         var s = Mathf.Clamp(Tune.SpeedScale, 0.4f, 1.5f);
-        var g = 9.81f * s * s;
         var map = Sons.Input.InputSystem.InputMapping.@default;
         var fwdIn = Input.Axis(map.Vertical);
         var sideIn = Input.Axis(map.Horizontal);
-        var tuck = map.Run.IsPressed();
-        var flare = map.Jump.IsPressed() || Tune.TestFlare;
-
+        var boost = map.Run.IsPressed();
+        var brake = Input.Brake() || Tune.TestFlare;
         Deploy = Mathf.MoveTowards(Deploy, 1, dt / Tune.DeployTime);
-        FlareFor = flare ? FlareFor + dt : Mathf.Max(0, FlareFor - dt * 2);
-
-        // How hard the wings bite, from the keys.
-        float cl, cd0 = Tune.Cd0;
-        if (flare)
-        {
-            // A flare holds for a moment, then the wing stalls and you sink.
-            cl = FlareFor < Tune.FlareTime ? Tune.ClFlare : Mathf.Lerp(Tune.ClFlare, 1f, (FlareFor - Tune.FlareTime) / 1f);
-            cd0 += Tune.FlareDrag;
-        }
-        else if (tuck)
-        {
-            cl = Tune.ClTuck;
-            cd0 = Tune.Cd0Tuck;
-        }
-        else cl = fwdIn >= 0 ? Mathf.Lerp(Tune.ClNeutral, Tune.ClDive, fwdIn) : Mathf.Lerp(Tune.ClNeutral, Tune.ClSlow, -fwdIn);
-        Cl = Mathf.MoveTowards(Cl, cl, dt * Tune.ClRate * (flare ? 2 : 1));
-        Tuck = Mathf.MoveTowards(Tuck, tuck ? 1 : 0, dt * 4);
-        Flare = Mathf.MoveTowards(Flare, flare ? 1 : 0, dt * 5);
-        Dive = Mathf.MoveTowards(Dive, Mathf.Max(0, fwdIn), dt * 3);
-
-        var spd = V.magnitude;
-        var dir = spd > 0.1f ? V / spd : Vector3.down;
-        var look = LocalPlayer.Transform.forward;
-        look.y = 0;
-        if (look.sqrMagnitude < 0.01f) look = Vector3.forward;
-        look.Normalize();
-
-        // Turning: lean toward where you look; the keys lean harder.
-        var flat = new Vector3(dir.x, 0, dir.z);
-        var err = flat.sqrMagnitude > 0.01f ? Vector3.SignedAngle(flat, look, Vector3.up) : 0;
-        var bank = Mathf.Clamp(err * Tune.BankLook, -45, 45) + sideIn * Tune.BankKeys;
-        bank = Mathf.Clamp(bank, -Tune.BankMax, Tune.BankMax) * (1 - Tuck * 0.5f);
-        Bank = Mathf.MoveTowards(Bank, bank, dt * Tune.BankRate);
-
-        // Lift: square to the airflow, leaning the way you bank. Falling straight down it pulls you toward where you look.
-        var up = Vector3.ProjectOnPlane(Vector3.up + look * 0.35f, dir);
-        if (up.sqrMagnitude < 1e-4f) up = look;
-        up.Normalize();
-        var right = Vector3.Cross(up, dir).normalized;
-        var b = Bank * Mathf.Deg2Rad;
-        var liftDir = up * Mathf.Cos(b) + right * Mathf.Sin(b);
         var open = Mathf.SmoothStep(0, 1, Deploy);
-        var lift = Mathf.Min(Tune.Lift * Cl * spd * spd * open, Tune.MaxLiftG * g);
-        var drag = Tune.Drag * (cd0 + Tune.Induced * Cl * Cl) * spd * spd * Mathf.Lerp(0.35f, 1, open);
-        var acc = Vector3.down * g + liftDir * lift - dir * drag;
-        V += acc * dt;
+
+        // Where the eyes point, nudged by the keys.
+        var cam = LocalPlayer.MainCamTr ? LocalPlayer.MainCamTr : LocalPlayer.Transform;
+        var look = cam.forward;
+        var yaw = Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg + sideIn * Tune.KeyYaw;
+        var pitch = Mathf.Asin(Mathf.Clamp(-look.y, -1, 1)) * Mathf.Rad2Deg + fwdIn * Tune.KeyPitch;
+        pitch = Mathf.Clamp(pitch, -89, 89);
+        look = Quaternion.Euler(pitch, yaw, 0) * Vector3.forward;
+
+        // The elytra's own rules, per 1/20 s step, in "blocks" of Scale metres.
+        var k = dt * 20;
+        var unit = Tune.Scale * s;
+        var v = V / (20 * unit);
+        var p = pitch * Mathf.Deg2Rad;
+        var hl = Mathf.Sqrt(look.x * look.x + look.z * look.z);
+        var hs = Mathf.Sqrt(v.x * v.x + v.z * v.z);
+        var c = Mathf.Cos(p);
+        c = c * c * open;
+        v.y += Tune.Gravity * (-1 + c * Tune.Rise) * k;
+        if (hl > 1e-3f)
+        {
+            var lx = look.x / hl;
+            var lz = look.z / hl;
+            // Falling turns into forward speed...
+            if (v.y < 0)
+            {
+                var q = v.y * -Tune.Trade * c * k;
+                v.x += lx * q;
+                v.z += lz * q;
+                v.y += q;
+            }
+            // ...and looking up turns forward speed into height.
+            if (p < 0)
+            {
+                var q = hs * -Mathf.Sin(p) * Tune.Climb * open * k;
+                v.x -= lx * q;
+                v.z -= lz * q;
+                v.y += q * Tune.ClimbGain;
+            }
+            // The heading swings round to the eyes.
+            var f = 1 - Mathf.Pow(1 - Tune.Follow * open, k);
+            v.x += (lx * hs - v.x) * f;
+            v.z += (lz * hs - v.z) * f;
+        }
+        v.x *= Mathf.Pow(Tune.DampSide, k);
+        v.z *= Mathf.Pow(Tune.DampSide, k);
+        v.y *= Mathf.Pow(Tune.DampUp, k);
+        V = v * (20 * unit);
+
+        // Shift: a push along the look; Ctrl: the wings spread wide as a brake.
+        // (The push is a tuck: it speeds a dive or a glide, never a climb.)
+        var push = Mathf.Clamp01(1 - Mathf.Max(0, look.y) * 5);
+        if (boost && push > 0 && V.magnitude < Tune.Boost * s)
+        {
+            var along = new Vector3(look.x, Mathf.Min(look.y, 0), look.z).normalized;
+            V += along * (Tune.Push * s * dt * open * push);
+        }
+        // Near the ceiling a climb runs out: the speed spent going up is simply lost.
+        var top = _startY + Tune.Ceiling;
+        var y = LocalPlayer.Transform.position.y;
+        if (V.y > 0 && y > top - Tune.Soft)
+        {
+            var over = Mathf.Clamp01((y - (top - Tune.Soft)) / Tune.Soft);
+            V.y *= Mathf.Exp(-dt * (2 + 18 * over * over));
+            if (y > top) V.y = Mathf.Min(V.y, 0);
+        }
+        if (brake) V *= Mathf.Exp(-Tune.Brake * dt);
+        Tuck = Mathf.MoveTowards(Tuck, boost ? 1 : 0, dt * 4);
+        Flare = Mathf.MoveTowards(Flare, brake ? 1 : 0, dt * 5);
+        Dive = Mathf.MoveTowards(Dive, Mathf.Clamp01(pitch / 60f), dt * 3);
+        FlareFor = brake ? FlareFor + dt : 0;
+        Cl = c;
+
+        // The lean: from how fast the heading turns.
+        var flat = new Vector3(V.x, 0, V.z);
+        var turn = 0f;
+        if (flat.sqrMagnitude > 1 && _lastFlat.sqrMagnitude > 1) turn = Vector3.SignedAngle(_lastFlat, flat, Vector3.up) / Mathf.Max(dt, 1e-3f);
+        _lastFlat = flat;
+        Bank = Mathf.Lerp(Bank, Mathf.Clamp(turn * Tune.BankK, -Tune.BankMax, Tune.BankMax), 1 - Mathf.Exp(-dt * 2.5f));
+
         var max = Tune.MaxSpeed * s;
         if (V.sqrMagnitude > max * max) V = V.normalized * max;
         Speed = V.magnitude;
@@ -358,7 +409,9 @@ public static class Flight
         if (!Flying) return;
         Flying = false;
         Offer = false;
-        _airborne = false;
+        _airborne = how == Outcome.Cut;
+        _reopen = how == Outcome.Cut;
+        _lastFlat = Vector3.zero;
         var fpc = Fpc;
         if (fpc)
         {

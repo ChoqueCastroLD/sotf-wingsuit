@@ -17,11 +17,13 @@ public class Flyer
     public WingMesh Wings;
 
     // The skeleton, found once.
-    public Transform Hips, Spine, LArm, LFore, LHand, RArm, RFore, RHand, LUp, LLeg, LFoot, RUp, RLeg, RFoot;
+    public Transform Hips, Head, Neck, Spine, LArm, LFore, LHand, RArm, RFore, RHand, LUp, LLeg, LFoot, RUp, RLeg, RFoot;
     public IkTargetsController Ik;
-    Transform _grips, _lg, _rg, _le, _re;
-    float _nextIk;
-    bool _ikOn;
+    float _bankSm, _sweepSm, _droopSm;
+    bool _pHave, _posed;
+    public int Shaped = -1;
+    Quaternion _origRot, _wroteRot;
+    Vector3 _origPos;
 
     public float Speed => Vel.magnitude;
 
@@ -39,6 +41,8 @@ public class Flyer
             if (!all.ContainsKey(t.name)) all[t.name] = t;
         Transform B(string n) => all.TryGetValue(n, out var t) ? t : null;
         Spine = B("Spine2");
+        Head = B("Head") ?? B("Neck");
+        Neck = Head && Head.name == "Head" ? B("Neck") : null;
         (LArm, LFore, LHand) = (B("LeftArm"), B("LeftForeArm"), B("LeftHand"));
         (RArm, RFore, RHand) = (B("RightArm"), B("RightForeArm"), B("RightHand"));
         (LUp, LLeg, LFoot) = (B("LeftUpLeg"), B("LeftLeg"), B("LeftFoot"));
@@ -54,70 +58,26 @@ public class Flyer
         return true;
     }
 
-    // Where the hands go: spread wide and a little forward; tucked back along the body; reaching out in a flare.
+    // How the arms are held, eased so they glide between poses instead of snapping: swept forward and spread in a
+    // glide, back along the body tucked, reaching forward in a flare, down at the sides as the suit folds.
     public void Arms()
     {
-        if (!Ik || !Player) return;
-        if (!_grips)
-        {
-            _grips = new GameObject("WingsuitGrips").transform;
-            _grips.SetParent(Player, false);
-            _lg = new GameObject("L").transform;
-            _rg = new GameObject("R").transform;
-            _le = new GameObject("LE").transform;
-            _re = new GameObject("RE").transform;
-            foreach (var t in new[] { _lg, _rg, _le, _re }) t.SetParent(_grips, false);
-        }
-        var o = Mathf.SmoothStep(0, 1, Open);
-        var spread = new Vector3(Pose.HandX, Pose.HandY, Pose.HandZ);
-        var tucked = new Vector3(0.32f, 0.98f, -0.12f);
-        var flare = new Vector3(Pose.HandX + 0.05f, Pose.HandY + 0.12f, Pose.HandZ + 0.2f);
-        var folded = new Vector3(0.3f, 1.25f, 0.25f);
-        var p = Vector3.Lerp(spread, tucked, Tuck);
-        p = Vector3.Lerp(p, flare, Flare);
-        p = Vector3.Lerp(folded, p, o);
-        // The bank dips one hand and lifts the other; the air shivers them both.
-        var lean = Mathf.Clamp(Bank / 60f, -1, 1) * 0.16f;
-        var shiver = Mathf.Clamp01(Speed / 50f) * 0.012f;
-        var t0 = Time.time * 23;
-        _lg.localPosition = new Vector3(-p.x, p.y + lean + Mathf.Sin(t0) * shiver, p.z);
-        _rg.localPosition = new Vector3(p.x, p.y - lean + Mathf.Sin(t0 + 1.7f) * shiver, p.z);
-        _lg.localRotation = Quaternion.Euler(Pose.HandRot.x, -Pose.HandRot.y, -Pose.HandRot.z);
-        _rg.localRotation = Quaternion.Euler(Pose.HandRot);
-        _le.localPosition = new Vector3(-p.x * 0.7f, p.y + 0.35f, p.z - 0.45f);
-        _re.localPosition = new Vector3(p.x * 0.7f, p.y + 0.35f, p.z - 0.45f);
-        if (Time.time < _nextIk && _ikOn) return;
-        _nextIk = Time.time + 0.5f;
-        try
-        {
-            if (!Holds(Ik._leftHandIKOperation, _lg)) { Ik.BeginHandIK(0, 0.3f, Vector3.zero, Quaternion.identity, false, true, 1, _lg); Ik.SetLeftElbowTarget(_le); }
-            if (!Holds(Ik._rightHandIKOperation, _rg)) { Ik.BeginHandIK(0, 0.3f, Vector3.zero, Quaternion.identity, true, true, 1, _rg); Ik.SetRightElbowTarget(_re); }
-            _ikOn = true;
-        }
-        catch (Exception e) { Core.Err(e); }
-    }
-
-    // (Pointers, not ==: two wrappers of the same game object are not equal.)
-    static bool Holds(IkTargetsController.IkOperation op, Transform grip)
-    {
-        if (op == null || !op._running) return false;
-        var to = op._relativeTo;
-        return to && to.Pointer == grip.Pointer;
+        var dt = Time.deltaTime;
+        // (Your own arms reach further forward and lower, so in first person your hands ride the bottom corners of the view.)
+        var baseSweep = Local ? Pose.FpSweep : Pose.Sweep;
+        var baseDroop = Local ? Pose.FpDroop : Pose.Droop;
+        var sweep = Mathf.Lerp(baseSweep, Pose.TuckSweep, Tuck);
+        sweep = Mathf.Lerp(sweep, Pose.FlareSweep, Flare);
+        var droop = Mathf.Lerp(baseDroop, baseDroop + 0.15f, Flare);
+        var k = 1 - Mathf.Exp(-dt * Pose.Ease);
+        if (!_pHave) { _sweepSm = sweep; _droopSm = droop; _bankSm = Bank; _pHave = true; }
+        _sweepSm = Mathf.Lerp(_sweepSm, sweep, k);
+        _droopSm = Mathf.Lerp(_droopSm, droop, k);
+        _bankSm = Mathf.Lerp(_bankSm, Bank, 1 - Mathf.Exp(-dt * 3));
     }
 
     public void Release()
     {
-        if (_ikOn && Ik)
-            try
-            {
-                Ik.StopHandIK(true, true);
-                Ik.SetLeftElbowTarget(null);
-                Ik.SetRightElbowTarget(null);
-            }
-            catch (Exception e) { Core.Err(e); }
-        _ikOn = false;
-        if (_grips) Object.Destroy(_grips.gameObject);
-        _grips = null;
         Wind?.Stop();
         Wings?.Destroy();
         Wings = null;
@@ -129,11 +89,14 @@ public class Flyer
     {
         if (!Hips) return;
         var o = Mathf.SmoothStep(0, 1, Open);
+        // (A body the animation did not move this frame still lies as we left it: start again from its own pose.)
+        if (_posed && Hips.localRotation == _wroteRot) { Hips.localRotation = _origRot; Hips.localPosition = _origPos; }
+        _posed = false;
         if (o <= 0.001f) return;
-        var legs = Mathf.Lerp(14, 4, Tuck) * o;
-        if (LUp) LUp.rotation = Quaternion.AngleAxis(-legs, Hips.forward) * LUp.rotation;
-        if (RUp) RUp.rotation = Quaternion.AngleAxis(legs, Hips.forward) * RUp.rotation;
-        if (Local) return;
+        _origRot = Hips.localRotation;
+        _origPos = Hips.localPosition;
+        // Your own body pivots round your head, so the view (which hangs from the head) stays put while the body lies
+        // out behind it; other players' pivot round the chest.
         var spd = Speed;
         var dir = spd > 1 ? Vel / spd : Vector3.down;
         var flat = Player.forward;
@@ -144,11 +107,71 @@ public class Flyer
         side.Normalize();
         var head = Quaternion.AngleAxis(-aoa, side) * dir;
         var tilt = Quaternion.FromToRotation(Vector3.up, Vector3.Slerp(Vector3.up, head, o));
-        var roll = Quaternion.AngleAxis(-Bank * 0.6f * o, head);
-        var pivot = Hips.position + Vector3.up * 0.25f;
+        var roll = Quaternion.AngleAxis(-_bankSm * 0.6f * o, head);
+        var pivot = Local && Head ? Head.position : Hips.position + Vector3.up * 0.25f;
         var q = roll * tilt;
         Hips.position = pivot + q * (Hips.position - pivot);
         Hips.rotation = q * Hips.rotation;
+        _wroteRot = Hips.localRotation;
+        _posed = true;
+        // The hand IK solves after this, toward targets set out for a standing body: they lie down with it.
+        Limbs(o);
+        LiftHead(o);
+    }
+
+    // The limbs, set bone by bone after the animation: arms out for the wings, legs straight and apart for the tail.
+    void Limbs(float o)
+    {
+        var top = Head ? Head.position : Spine.position;
+        var up = (top - Hips.position).normalized;
+        var right = RArm.position - LArm.position;
+        right -= Vector3.Dot(right, up) * up;
+        if (right.sqrMagnitude < 1e-4f) return;
+        right.Normalize();
+        var belly = Vector3.Cross(right, up);
+        // Folded, the arms hang at the sides; open, they sweep out to the angle of the pose.
+        var sw = Mathf.Lerp(-80, _sweepSm, o) * Mathf.Deg2Rad;
+        var lean = Mathf.Clamp(_bankSm / 60f, -1, 1) * Pose.Lean;
+        var shiver = Mathf.Clamp01((Speed - 25) / 30f) * Pose.Shiver * Mathf.Sin(Time.time * 11);
+        for (var s = -1; s <= 1; s += 2)
+        {
+            var side = right * s;
+            var dir = side * Mathf.Cos(sw) + up * Mathf.Sin(sw) + belly * ((_droopSm + lean * s + shiver) * o);
+            dir.Normalize();
+            var (arm, fore, hand) = s < 0 ? (LArm, LFore, LHand) : (RArm, RFore, RHand);
+            Aim(arm, fore, dir);
+            // The forearm carries straight on, the hand a touch below it, palm to the air.
+            Aim(fore, hand, (dir + belly * 0.06f).normalized);
+            // The legs: straight back from the hips, apart for the tail wing, knees barely bent.
+            var spread = Mathf.Lerp(Pose.Legs, Pose.Legs * 0.35f, Tuck) * Mathf.Deg2Rad;
+            var leg = (-up * Mathf.Cos(spread) + side * Mathf.Sin(spread)).normalized;
+            var (thigh, shin, foot) = s < 0 ? (LUp, LLeg, LFoot) : (RUp, RLeg, RFoot);
+            var w = o * Pose.LegHold;
+            Aim(thigh, shin, Vector3.Slerp((shin.position - thigh.position).normalized, leg, w));
+            if (foot) Aim(shin, foot, Vector3.Slerp((foot.position - shin.position).normalized, (leg - belly * 0.12f).normalized, w));
+        }
+    }
+
+    // Lying face down, the head comes up to look ahead the way a skydiver's does: along your view (the camera hangs
+    // in front of the face, so this is also what keeps your view out in front of you), or along the flight for others.
+    void LiftHead(float o)
+    {
+        if (!Head || Head.name != "Head") return;
+        var cam = Local ? LocalPlayer.MainCamTr : null;
+        var look = cam ? cam.forward : Speed > 1 ? Vel / Speed : Vector3.zero;
+        if (look == Vector3.zero) return;
+        var w = o * Pose.HeadLift;
+        if (Neck) Neck.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(Head.forward, look), w * 0.45f) * Neck.rotation;
+        Head.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(Head.forward, look), w) * Head.rotation;
+    }
+
+    // Turn a bone so the next one along lies in the given direction (the least turn: the arm keeps its twist).
+    static void Aim(Transform bone, Transform next, Vector3 dir)
+    {
+        if (!bone || !next) return;
+        var cur = next.position - bone.position;
+        if (cur.sqrMagnitude < 1e-6f) return;
+        bone.rotation = Quaternion.FromToRotation(cur, dir) * bone.rotation;
     }
 }
 
@@ -207,6 +230,14 @@ public static class Flyers
 
     public static Flyer Me => _me;
 
+    public static void Late()
+    {
+        if (_me == null && All.Count == 0) return;
+        foreach (var f in Visible())
+            try { if (f.Hips) Shape(f); }
+            catch (Exception e) { Core.Err(e); }
+    }
+
     public static IEnumerable<Flyer> Visible()
     {
         if (_me != null) yield return _me;
@@ -250,8 +281,12 @@ public static class Flyers
         _me = null;
     }
 
+    // Once a frame, after the animation: from the hand IK's late update when it runs, else from ours (the IK
+    // switches itself off while no hand is held).
     static void Shape(Flyer f)
     {
+        if (f.Shaped == Time.frameCount) return;
+        f.Shaped = Time.frameCount;
         f.Body();
         f.Wings ??= new WingMesh();
         f.Wings.Build(f);
@@ -275,11 +310,11 @@ public static class Flyers
     }
 }
 
-// The hand pose, tunable live (wingsuit_tune hand ...).
+// The flying pose, tunable live (wingsuit_tune Sweep 30 ...): angles in degrees, sweep forward of straight out.
 public static class Pose
 {
-    public static float HandX = 0.72f, HandY = 1.22f, HandZ = 0.3f;
-    public static Vector3 HandRot = new(0, 0, 0);
+    public static float Sweep = 35, FpSweep = 65, TuckSweep = -55, FlareSweep = 48, Droop = 0.15f, FpDroop = 0.5f, Lean = 0.22f, Shiver = 0.015f, Ease = 6;
+    public static float Legs = 13, LegHold = 0.9f, HeadLift = 1;
 
     public static void Begin() { }
     public static void End() { }

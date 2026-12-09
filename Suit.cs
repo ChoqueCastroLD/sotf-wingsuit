@@ -99,9 +99,23 @@ public static class Suit
     {
         var recipes = GameState.CraftingSystem._recipeDatabase._recipes.ToArray();
         if (!recipes.Any(r => r._resultingItems.Count > 0 && r._resultingItems[0].Id == Id))
-            new ItemTools.RecipeBuilder().AddIngredient(Cloth, 8).AddIngredient(Tape, 4).AddIngredient(Rope, 2)
+            new ItemTools.RecipeBuilder().AddIngredient(Cloth, Fits(Cloth, 5)).AddIngredient(Tape, Fits(Tape, 2)).AddIngredient(Rope, Fits(Rope, 2))
                 .AddResult(Id).Animation(ItemTools.CraftAnimations.CraftedClub).BuildAndAdd();
         Result();
+    }
+
+    // No more of an ingredient than its spot on the crafting mat can hold (more could never be laid out).
+    static int Fits(int item, int want)
+    {
+        try
+        {
+            var spot = ItemTools.GetIngredientLayoutItemGroup(item);
+            // (Only a spot that shows one model per item has a limit: a rope coil stands for any number.)
+            var room = spot && spot._isOneToOneCollection && spot._layoutItems != null ? spot._layoutItems.Count : 0;
+            if (room > 0 && room < want) { Core.Log($"crafting mat holds {room} of item {item}"); return room; }
+        }
+        catch (Exception e) { Core.Err(e); }
+        return want;
     }
 
     static void Result()

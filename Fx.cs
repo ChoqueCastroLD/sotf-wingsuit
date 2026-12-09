@@ -116,6 +116,7 @@ public static class Fx
             }
         }
         Streaks(cam, spd);
+        Altimeter.Tick();
         if (Flight.Flare > 0.9f && Time.time > _nextBreath || Mathf.Abs(Flight.Bank) > 50 && Time.time > _nextBreath)
         {
             _nextBreath = Time.time + 6;

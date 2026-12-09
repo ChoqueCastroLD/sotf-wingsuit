@@ -41,7 +41,7 @@ public class WingsuitMod : SonsMod, IOnBeforeLoadSaveReceiver
     static void TuneCmd(string a)
     {
         var parts = (a ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-        var fields = new[] { typeof(Tune), typeof(Pose), typeof(Suit), typeof(Wings), typeof(Fx) }
+        var fields = new[] { typeof(Tune), typeof(Pose), typeof(Suit), typeof(Wings), typeof(Fx), typeof(Trails), typeof(Altimeter) }
             .SelectMany(t => t.GetFields(BindingFlags.Public | BindingFlags.Static)).Where(f => !f.IsLiteral && !f.IsInitOnly).ToList();
         if (parts.Length < 2)
         {
@@ -53,7 +53,8 @@ public class WingsuitMod : SonsMod, IOnBeforeLoadSaveReceiver
         float F(int i) => float.Parse(parts[i], CultureInfo.InvariantCulture);
         if (field.FieldType == typeof(float)) field.SetValue(null, F(1));
         else if (field.FieldType == typeof(Vector3) && parts.Length >= 4) field.SetValue(null, new Vector3(F(1), F(2), F(3)));
-        else if (field.FieldType == typeof(Color) && parts.Length >= 4) { field.SetValue(null, new Color(F(1), F(2), F(3))); Wings.Dye(); }
+        else if (field.FieldType == typeof(Color) && parts.Length >= 4) { field.SetValue(null, new Color(F(1), F(2), F(3))); Wings.Redraw(); }
+        if (field.DeclaringType == typeof(Wings)) Wings.Redraw();
         Core.Log($"{field.Name} = {field.GetValue(null)}");
     }
 }
@@ -61,13 +62,15 @@ public class WingsuitMod : SonsMod, IOnBeforeLoadSaveReceiver
 public static class Config
 {
     public static ConfigCategory Category;
-    public static ConfigEntry<bool> AutoOpen, CameraShake, SpeedFov, AirStreaks, ShowLegend;
+    public static ConfigEntry<bool> AutoOpen, CameraShake, SpeedFov, AirStreaks, ShowLegend, WingTrails, Beeps;
 
     public static bool AutoDeploy => AutoOpen?.Value ?? false;
     public static bool Shake => CameraShake?.Value ?? true;
     public static bool Fov => SpeedFov?.Value ?? true;
     public static bool Streaks => AirStreaks?.Value ?? true;
     public static bool Legend => ShowLegend?.Value ?? true;
+    public static bool Trails => WingTrails?.Value ?? true;
+    public static bool Altimeter => Beeps?.Value ?? true;
 
     public static void Init()
     {
@@ -77,5 +80,7 @@ public static class Config
         SpeedFov = Category.CreateEntry("speed_fov", true, "Speed widens the view", "The field of view widens a little at high speed.");
         AirStreaks = Category.CreateEntry("air_streaks", true, "Air streaks", "Streaks of air rush past at high speed.");
         ShowLegend = Category.CreateEntry("legend", true, "Controls legend", "Show the controls while flying.");
+        WingTrails = Category.CreateEntry("wing_trails", true, "Wingtip trails", "Thin trails of vapour stream from the wingtips at high speed and in hard pull-ups.");
+        Beeps = Category.CreateEntry("altimeter", true, "Audible altimeter", "A wrist altimeter beeps faster and faster as the ground comes up.");
     }
 }

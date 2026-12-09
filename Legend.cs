@@ -72,15 +72,50 @@ public static class Legend
         return parts.Length == 2 ? parts[1] + "/" + parts[0] : k;
     }
 
-    static Image Box(string name, Transform parent, Color c)
+    static Image Box(string name, Transform parent, Color c, int round = 0, float line = 0)
     {
         var go = new GameObject(name);
         go.transform.SetParent(parent, false);
         var img = go.AddComponent<Image>();
         img.color = c;
         img.raycastTarget = false;
+        if (round > 0)
+        {
+            img.sprite = Rounded(round, line);
+            img.type = Image.Type.Sliced;
+            img.pixelsPerUnitMultiplier = 1;
+        }
         return img;
     }
+
+    static readonly Dictionary<string, Sprite> _sprites = new();
+
+    // A rounded rectangle, 9-sliced: filled, or only its outline.
+    static Sprite Rounded(int r, float line)
+    {
+        var key = r + "_" + line;
+        if (_sprites.TryGetValue(key, out var sp) && sp) return sp;
+        var n = r * 2 + 4;
+        var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { name = "WingsuitRound" + key, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+        var px = new Color[n * n];
+        for (var y = 0; y < n; y++)
+            for (var x = 0; x < n; x++)
+            {
+                var dx = Mathf.Max(Mathf.Abs(x + 0.5f - n / 2f) - (n / 2f - r), 0);
+                var dy = Mathf.Max(Mathf.Abs(y + 0.5f - n / 2f) - (n / 2f - r), 0);
+                var d = Mathf.Sqrt(dx * dx + dy * dy) - r;
+                var a = Mathf.Clamp01(0.5f - d);
+                if (line > 0) a *= Mathf.Clamp01(d + line + 0.5f);
+                px[y * n + x] = new Color(1, 1, 1, a);
+            }
+        t.SetPixels(px);
+        t.Apply(false, true);
+        sp = Sprite.Create(t, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, new Vector4(r + 1, r + 1, r + 1, r + 1));
+        sp.hideFlags = HideFlags.HideAndDontSave;
+        return _sprites[key] = sp;
+    }
+
+    static readonly Color Accent = new(0.86f, 0.2f, 0.14f);
 
     static TMP_FontAsset _font;
     static TMP_FontAsset Font => _font ??= GameResources.GetFont("RobotoCondensed-Regular SDF") ?? GameResources.GetFont("Roboto-Regular SDF") ?? TMP_Settings.defaultFontAsset;
@@ -99,7 +134,7 @@ public static class Legend
         return t;
     }
 
-    const float Width = 300, RowH = 30, Top = 52;
+    const float Width = 120, RowH = 30, Top = 4;
 
     static void Build()
     {
@@ -117,15 +152,27 @@ public static class Legend
         _group.interactable = false;
         _group.blocksRaycasts = false;
         // Bottom right, above the game's minimap and status rings.
-        _box = Box("Legend", _root.transform, new Color(0, 0, 0, 0.42f)).rectTransform;
-        _box.anchorMin = _box.anchorMax = new Vector2(1, 0);
-        _box.pivot = new Vector2(1, 0);
-        _box.anchoredPosition = new Vector2(-48, 330);
-        var line = Box("Line", _box, new Color(1, 1, 1, 0.35f)).rectTransform;
+        _box = Box("Legend", _root.transform, new Color(0.04f, 0.05f, 0.06f, 0.62f), 14).rectTransform;
+        // A faint light rim round the panel.
+        var rim = Box("Rim", _box, new Color(1, 1, 1, 0.1f), 14, 1.5f).rectTransform;
+        rim.anchorMin = Vector2.zero;
+        rim.anchorMax = Vector2.one;
+        rim.offsetMin = rim.offsetMax = Vector2.zero;
+        // A single prompt, low in the middle of the screen, while a fall is worth opening the suit for.
+        _box.anchorMin = _box.anchorMax = new Vector2(0.5f, 0);
+        _box.pivot = new Vector2(0.5f, 0);
+        _box.anchoredPosition = new Vector2(0, 230);
+        // Under the title: a short stripe of the wings' red fading into a thin light line.
+        var line = Box("Line", _box, new Color(1, 1, 1, 0.16f), 1).rectTransform;
         line.anchorMin = new Vector2(0, 1);
         line.anchorMax = new Vector2(1, 1);
         line.pivot = new Vector2(0.5f, 1);
-        line.sizeDelta = new Vector2(-24, 1.5f);
+        line.sizeDelta = new Vector2(-28, 2);
+        var stripe = Box("Stripe", line, Accent, 1).rectTransform;
+        stripe.anchorMin = stripe.anchorMax = new Vector2(0, 0.5f);
+        stripe.pivot = new Vector2(0, 0.5f);
+        stripe.sizeDelta = new Vector2(46, 3);
+        stripe.anchoredPosition = Vector2.zero;
         line.anchoredPosition = new Vector2(0, -Top + 4);
         var ig = new GameObject("Mode");
         ig.transform.SetParent(_box, false);
@@ -137,12 +184,18 @@ public static class Legend
         _iconRt.anchoredPosition = new Vector2(34, -Top / 2);
         _iconRt.sizeDelta = new Vector2(40, 40);
         _title = Text("Title", _box, 25, TextAlignmentOptions.MidlineLeft);
+        _title.fontStyle = FontStyles.Bold | FontStyles.UpperCase;
+        _title.characterSpacing = 4;
         var tr = _title.rectTransform;
         tr.anchorMin = new Vector2(0, 1);
         tr.anchorMax = new Vector2(1, 1);
         tr.pivot = new Vector2(0, 0.5f);
         tr.anchoredPosition = new Vector2(64, -Top / 2);
         tr.sizeDelta = new Vector2(-76, Top);
+        // (The prompt is one line: no title row.)
+        line.gameObject.SetActive(false);
+        _icon.gameObject.SetActive(false);
+        _title.gameObject.SetActive(false);
     }
 
     static void Rows(List<(string key, string what)> lines)
@@ -157,15 +210,21 @@ public static class Legend
             rt.pivot = new Vector2(0.5f, 1);
             rt.sizeDelta = new Vector2(0, RowH);
             // A key cap: a light outline round the key's name.
-            var cap = Box("Cap", rt, new Color(1, 1, 1, 0.9f)).rectTransform;
+            // A key cap: dark, rounded, with a light rim and a lighter top edge.
+            var cap = Box("Cap", rt, new Color(0.13f, 0.14f, 0.16f, 0.95f), 6).rectTransform;
             cap.anchorMin = cap.anchorMax = new Vector2(0, 0.5f);
             cap.pivot = new Vector2(0, 0.5f);
             cap.anchoredPosition = new Vector2(14, 0);
-            var inner = Box("Inner", cap, new Color(0.08f, 0.08f, 0.08f, 0.92f)).rectTransform;
+            var inner = Box("Rim", cap, new Color(1, 1, 1, 0.55f), 6, 1.5f).rectTransform;
             inner.anchorMin = Vector2.zero;
             inner.anchorMax = Vector2.one;
-            inner.offsetMin = new Vector2(1.5f, 1.5f);
-            inner.offsetMax = new Vector2(-1.5f, -1.5f);
+            inner.offsetMin = inner.offsetMax = Vector2.zero;
+            var under = Box("Under", cap, new Color(0, 0, 0, 0.45f), 2).rectTransform;
+            under.anchorMin = new Vector2(0, 0);
+            under.anchorMax = new Vector2(1, 0);
+            under.pivot = new Vector2(0.5f, 1);
+            under.sizeDelta = new Vector2(-8, 2.5f);
+            under.anchoredPosition = new Vector2(0, -1);
             var key = Text("Key", cap, 16, TextAlignmentOptions.Center);
             key.fontStyle = FontStyles.Bold;
             var kr = key.rectTransform;
@@ -173,6 +232,8 @@ public static class Legend
             kr.anchorMax = Vector2.one;
             kr.offsetMin = kr.offsetMax = Vector2.zero;
             var what = Text("What", rt, 19, TextAlignmentOptions.MidlineLeft);
+            what.fontStyle = FontStyles.Bold | FontStyles.UpperCase;
+            what.characterSpacing = 2;
             what.color = new Color(1, 1, 1, 0.92f);
             var wr = what.rectTransform;
             wr.anchorMin = new Vector2(0, 0);
@@ -190,9 +251,12 @@ public static class Legend
             if (!on) continue;
             r.key.text = lines[i].key;
             r.what.text = lines[i].what;
-            r.cap.sizeDelta = new Vector2(Mathf.Clamp(r.key.preferredWidth + 16, 34, 90), 24);
+            var capW = Mathf.Clamp(r.key.preferredWidth + 18, 34, 110);
+            r.cap.sizeDelta = new Vector2(capW, 25);
+            var wr = r.what.rectTransform;
+            wr.offsetMin = new Vector2(14 + capW + 12, 0);
             r.row.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -Top - 6 - i * RowH);
-            widest = Mathf.Max(widest, 112 + r.what.preferredWidth + 18);
+            widest = Mathf.Max(widest, 14 + capW + 12 + r.what.preferredWidth + 18);
         }
         _box.sizeDelta = new Vector2(Mathf.Min(widest, 460), Top + 14 + lines.Count * RowH);
     }
@@ -200,26 +264,18 @@ public static class Legend
     public static void Tick()
     {
         var flying = Flight.Flying;
-        var want = (flying || Flight.Offer) && LocalPlayer.IsInWorld && Config.Legend;
+        // Only the way in: gone the moment the wings open.
+        var want = Flight.Offer && !flying && LocalPlayer.IsInWorld && Config.Legend;
         if (!want && _alpha <= 0) { if (_root && _root.activeSelf) _root.SetActive(false); return; }
         if (!_root) Build();
         if (!_root.activeSelf) _root.SetActive(true);
         var dt = Time.unscaledDeltaTime;
-        _alpha = Mathf.MoveTowards(_alpha, want ? 1 : 0, dt * (want ? 4 : 3));
+        _alpha = Mathf.MoveTowards(_alpha, want ? 1 : 0, dt * (want ? 6 : 10));
         _group.alpha = _alpha;
         if (!want) return;
         if (Time.unscaledTime - _keysAt > 5) { _keysAt = Time.unscaledTime; _keys.Clear(); _sig = null; }
         var map = Sons.Input.InputSystem.InputMapping.@default;
-        var lines = new List<(string, string)>();
-        if (!flying) lines.Add((Key(map.Jump, "Space"), Lang.T(Lang.Open)));
-        else
-        {
-            lines.Add((Ahead(Axis(map.Vertical, "S/W")), Lang.T(Lang.Speed)));
-            lines.Add((Axis(map.Horizontal, "A/D"), Lang.T(Lang.Turn)));
-            lines.Add((Key(map.Run, "Shift"), Lang.T(Lang.Tuck)));
-            lines.Add((Key(map.Jump, "Space"), Lang.T(Lang.Flare)));
-            lines.Add((Key(map.Crouch, "C"), Lang.T(Lang.Close)));
-        }
+        var lines = new List<(string, string)> { (Key(map.Jump, "Space"), Lang.T(Lang.Open)) };
         var sig = (flying ? "f" : "o") + string.Join("|", lines);
         if (sig != _sig)
         {

@@ -6,12 +6,12 @@ namespace Wingsuit;
 // every frame from the flyer's bones, so they follow the arms; the trailing edges flutter with speed.
 public class WingMesh
 {
-    const int Cols = 5, Rows = 4, TailCols = 3, TailRows = 3;
+    const int Cols = 9, Rows = 6, TailCols = 3, TailRows = 5, Anchors = 5;
     const int SideVerts = Cols * Rows, TailVerts = TailCols * TailRows, Face = SideVerts * 2 + TailVerts;
     GameObject _go;
     Mesh _mesh;
     readonly Vector3[] _v = new Vector3[Face * 2];
-    readonly Vector3[] _a = new Vector3[Cols], _b = new Vector3[Cols];
+    readonly Vector3[] _k = new Vector3[Anchors], _a = new Vector3[Cols], _b = new Vector3[Cols];
     float _seed = Random.value * 10;
 
     public void Build(Flyer f)
@@ -46,12 +46,18 @@ public class WingMesh
         var hand = left ? f.LHand : f.RHand;
         var up = left ? f.LUp : f.RUp;
         var leg = left ? f.LLeg : f.RLeg;
-        // Leading edge along the arm, from the armpit to the wrist.
-        _a[0] = Vector3.Lerp(f.Spine.position, arm.position, 0.55f);
-        _a[1] = arm.position;
-        _a[2] = Lerp(arm, fore, 0.5f);
-        _a[3] = fore.position;
-        _a[4] = hand.position;
+        // Leading edge along the arm, from the armpit to the wrist, sampled evenly between the joints.
+        _k[0] = Vector3.Lerp(f.Spine.position, arm.position, 0.55f);
+        _k[1] = arm.position;
+        _k[2] = Lerp(arm, fore, 0.5f);
+        _k[3] = fore.position;
+        _k[4] = hand.position;
+        for (var i = 0; i < Cols; i++)
+        {
+            var x = i / (Cols - 1f) * (Anchors - 1);
+            var s = Mathf.Min((int)x, Anchors - 2);
+            _a[i] = Vector3.Lerp(_k[s], _k[s + 1], x - s);
+        }
         // Trailing edge from the hip down toward the knee; folded, it lies along the arm.
         for (var i = 0; i < Cols; i++)
         {
@@ -127,8 +133,20 @@ public class WingMesh
             Grid(off + SideVerts * 2, TailCols, TailRows, face == 1);
         }
         _mesh.triangles = tris.ToArray();
+        // Across the texture runs the span (armpit to wrist, left to right on the tail), down it the chord (the
+        // leading edge to the hem); both wings and both faces share it.
         var uv = new Vector2[_v.Length];
-        for (var i = 0; i < uv.Length; i++) uv[i] = new Vector2(i % Cols / (float)Cols, i / Cols % Rows / (float)Rows);
+        for (var face = 0; face < 2; face++)
+        {
+            var off = face * Face;
+            for (var side = 0; side < 2; side++)
+                for (var j = 0; j < Rows; j++)
+                    for (var i = 0; i < Cols; i++)
+                        uv[off + side * SideVerts + j * Cols + i] = new Vector2(i / (Cols - 1f), j / (Rows - 1f));
+            for (var j = 0; j < TailRows; j++)
+                for (var i = 0; i < TailCols; i++)
+                    uv[off + SideVerts * 2 + j * TailCols + i] = new Vector2(j / (TailRows - 1f), 0.25f + 0.75f * i / (TailCols - 1f));
+        }
         _mesh.uv = uv;
         _go.AddComponent<MeshFilter>().sharedMesh = _mesh;
         var r = _go.AddComponent<MeshRenderer>();
@@ -176,9 +194,56 @@ public static class Wings
     public static void Dye()
     {
         if (!_mat) return;
-        if (_mat.HasProperty("_BaseColor")) _mat.SetColor("_BaseColor", Tint);
-        if (_mat.HasProperty("_Color")) _mat.SetColor("_Color", Tint);
+        var tex = Pattern();
+        foreach (var map in new[] { "_BaseColorMap", "_MainTex" })
+            if (_mat.HasProperty(map)) { _mat.SetTexture(map, tex); _mat.SetTextureScale(map, Vector2.one); _mat.SetTextureOffset(map, Vector2.zero); }
+        if (_mat.HasProperty("_BaseColor")) _mat.SetColor("_BaseColor", Color.white);
+        if (_mat.HasProperty("_Color")) _mat.SetColor("_Color", Color.white);
+        // Ripstop nylon: a little sheen, never metal.
+        if (_mat.HasProperty("_Smoothness")) _mat.SetFloat("_Smoothness", Gloss);
+        if (_mat.HasProperty("_Metallic")) _mat.SetFloat("_Metallic", 0);
         _mat.doubleSidedGI = true;
+    }
+
+    public static float Gloss = 0.42f;
+    public static Color Edge = new(0.93f, 0.9f, 0.82f), Rib = new(0.09f, 0.07f, 0.07f), Hem = new(0.12f, 0.1f, 0.1f), Flash = new(0.98f, 0.55f, 0.12f);
+    static Texture2D _pattern;
+
+    // The suit's cloth, drawn once: red ripstop panels between dark ribs, a light leading edge along the arms, a
+    // dark hem with an orange flash, and fine stitching along every seam. u runs along the span, v down the chord.
+    public static Texture2D Pattern()
+    {
+        if (_pattern) return _pattern;
+        const int n = 256;
+        _pattern = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "WingsuitPattern", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4, hideFlags = HideFlags.HideAndDontSave };
+        var px = new Color[n * n];
+        for (var y = 0; y < n; y++)
+            for (var x = 0; x < n; x++)
+            {
+                float u = (x + 0.5f) / n, v = (y + 0.5f) / n;
+                // Panels: a little lighter towards the wrist, with a soft fold shadow down each one.
+                var panel = u * 4 % 1;
+                var c = Color.Lerp(Tint * 0.85f, Tint * 1.15f, u);
+                c *= 0.92f + 0.08f * Mathf.Sin(panel * Mathf.PI);
+                // Ripstop: a faint square grid in the weave.
+                if (x % 8 == 0 || y % 8 == 0) c *= 0.93f;
+                c *= 0.97f + 0.06f * Mathf.PerlinNoise(x * 0.07f, y * 0.07f);
+                // Ribs between the panels, stitched on both sides.
+                var rib = Mathf.Abs(panel - 0.5f) > 0.485f && u > 0.05f && u < 0.97f;
+                if (rib) c = Rib;
+                else if (Mathf.Abs(Mathf.Abs(panel - 0.5f) - 0.465f) < 0.006f && (y / 4) % 2 == 0) c = Color.Lerp(c, Edge, 0.5f);
+                // The leading edge: a light band with a dark line under it.
+                if (v < 0.13f) c = Edge * (0.94f + 0.06f * Mathf.PerlinNoise(x * 0.2f, y * 0.2f));
+                else if (v < 0.15f) c = Rib;
+                // The hem: dark, with an orange flash near the wrist.
+                if (v > 0.9f) c = u > 0.62f && u < 0.9f && v < 0.95f ? Flash : Hem;
+                else if (v > 0.885f && (x / 4) % 2 == 0) c = Color.Lerp(c, Edge, 0.5f);
+                c.a = 1;
+                px[y * n + x] = c;
+            }
+        _pattern.SetPixels(px);
+        _pattern.Apply(true, false);
+        return _pattern;
     }
 
     // Wings of flyers whose arms are not driven by the game's hand IK (rare) are built here instead.
@@ -192,5 +257,13 @@ public static class Wings
     {
         if (_mat) Object.Destroy(_mat);
         _mat = null;
+    }
+
+    // Live tweaks (wingsuit_tune ...): the pattern drawn again.
+    public static void Redraw()
+    {
+        if (_pattern) Object.Destroy(_pattern);
+        _pattern = null;
+        Dye();
     }
 }
