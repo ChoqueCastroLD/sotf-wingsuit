@@ -33,7 +33,9 @@ You fly where you look. Look down to dive and gather speed, look up to climb on 
 
 The prompt shows the key you have bound in the game's settings, and goes away as soon as the wings open.
 
-Speed is height and height is speed: a long dive lets you pull up and climb for a while, but a wingsuit only trades speed back for a little height: a pull-up never takes you more than a few metres above where the wings opened. A climb that goes on too long stalls you. Your body lies flat along the flight, arms spread to stretch the wing cloth and legs apart for the tail wing; in first person the arms frame the view, swept back when you dive and spread wide when you brake. The faster you go, the louder the wind, the more the view shakes and widens, and the more the cloth flutters. Trees, rocks and buildings that rush past close by whoosh past your ears.
+Speed is height and height is speed: a long dive lets you pull up and climb for a while, but a wingsuit only trades speed back for a little height. A pull-up never takes you more than a few metres above where the wings opened. A climb that goes on too long stalls you.
+
+Your body lies flat along the flight, arms spread to stretch the wing cloth and legs apart for the tail wing; in first person the arms frame the view, swept back when you dive and spread wide when you brake. The faster you go, the louder the wind, the more the view shakes and widens, and the more the cloth flutters. Trees, rocks and buildings whoosh past your ears as you skim by them.
 
 ![Diving over a forested valley below the snowy mountains](screenshots/2-coast.png)
 

@@ -79,7 +79,7 @@ public static class Config
         CameraShake = Category.CreateEntry("camera_shake", true, "Wind shake", "The view shakes with speed (also needs the game's camera shake on).");
         SpeedFov = Category.CreateEntry("speed_fov", true, "Speed widens the view", "The field of view widens a little at high speed.");
         AirStreaks = Category.CreateEntry("air_streaks", true, "Air streaks", "Streaks of air rush past at high speed.");
-        ShowLegend = Category.CreateEntry("legend", true, "Controls legend", "Show the controls while flying.");
+        ShowLegend = Category.CreateEntry("legend", true, "Controls legend", "Show the key that opens the wings while falling.");
         WingTrails = Category.CreateEntry("wing_trails", true, "Wingtip trails", "Thin trails of vapour stream from the wingtips at high speed and in hard pull-ups.");
         Beeps = Category.CreateEntry("altimeter", true, "Audible altimeter", "A wrist altimeter beeps faster and faster as the ground comes up.");
     }
