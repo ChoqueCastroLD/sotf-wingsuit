@@ -30,6 +30,21 @@ public class WingMesh
         Side(f, true, o, amp, t, 0);
         Side(f, false, o, amp, t, SideVerts);
         Tail(f, o, amp, t, SideVerts * 2);
+        // The cloth hangs from the player, in their space: another player's body is moved by the network after this
+        // runs, and wings left in world space trailed metres behind them.
+        var root = f.Player;
+        if (root)
+        {
+            if (_go.transform.parent != root)
+            {
+                _go.transform.SetParent(root, false);
+                _go.transform.localPosition = Vector3.zero;
+                _go.transform.localRotation = Quaternion.identity;
+                _go.transform.localScale = Vector3.one;
+            }
+            var m = root.worldToLocalMatrix;
+            for (var i = 0; i < Face; i++) _v[i] = m.MultiplyPoint3x4(_v[i]);
+        }
         // The back faces: the same points, wound the other way.
         System.Array.Copy(_v, 0, _v, Face, Face);
         _mesh.vertices = _v;
