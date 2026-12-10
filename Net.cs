@@ -25,7 +25,7 @@ public class Net : Packets.NetEvent
 
     public static void Pose()
     {
-        if (!Core.Online || Time.time < _next) return;
+        if (Core.Ds || !Core.Online || Time.time < _next) return;
         _next = Time.time + 0.1f;
         var p = Event.NewPacket(32, Out);
         WritePose(p.Packet, Core.Me, Flight.V, Flight.Bank, Flight.Flare, Flight.Tuck);
@@ -46,7 +46,7 @@ public class Net : Packets.NetEvent
 
     public static void End(Outcome how)
     {
-        if (!Core.Online) return;
+        if (Core.Ds || !Core.Online) return;
         var p = Event.NewPacket(12, Out);
         p.Packet.WriteByte(EndMsg);
         p.Packet.WriteULong(Core.Me);
@@ -71,7 +71,8 @@ public class Net : Packets.NetEvent
             var bank = packet.ReadFloat();
             var flare = packet.ReadByte() / 255f;
             var tuck = packet.ReadByte() / 255f;
-            Flyers.Heard(id, true, v, bank, flare, tuck);
+            // (A server shows nothing: it only passes the flight on.)
+            if (!Core.Ds) Flyers.Heard(id, true, v, bank, flare, tuck);
             if (Core.Online && !Core.Client)
             {
                 var p = Event.NewPacket(32, GlobalTargets.Others);
@@ -82,7 +83,7 @@ public class Net : Packets.NetEvent
         else if (msg == EndMsg)
         {
             var how = (Outcome)packet.ReadByte();
-            Flyers.Ended(id, how);
+            if (!Core.Ds) Flyers.Ended(id, how);
             if (Core.Online && !Core.Client)
             {
                 var p = Event.NewPacket(12, GlobalTargets.Others);

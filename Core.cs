@@ -1,6 +1,7 @@
 using Bolt;
 using FMODUnity;
 using RedLoader;
+using RedLoader.Utils;
 using SonsSdk;
 using SonsSdk.Networking;
 using TheForest.Utils;
@@ -10,6 +11,10 @@ namespace Wingsuit;
 public static class Core
 {
     public static bool InGame;
+    // A dedicated server: no player, no camera, no sound. It only passes each player's flight on to the others.
+    public static bool Ds => LoaderEnvironment.IsDedicatedServer;
+    // Set when a world has started (the server has no player to wait for).
+    public static bool Started;
     public static bool Online => BoltNetwork.isRunning;
     public static bool Client => BoltNetwork.isClient;
     public static bool Host => !Client;
@@ -21,12 +26,16 @@ public static class Core
     public static void Boot()
     {
         if (AppDomain.CurrentDomain.GetData("wingsuit.stop") is Action old) try { old(); } catch (Exception e) { RLog.Error(e); }
-        _h = new HarmonyLib.Harmony("wingsuit");
-        _h.PatchAll(typeof(Core).Assembly);
         Packets.Register(Net.Event);
+        // (The patches only fly, shape and spare the local player: a server has none.)
+        if (!Ds)
+        {
+            _h = new HarmonyLib.Harmony("wingsuit");
+            _h.PatchAll(typeof(Core).Assembly);
+        }
         _upd = () => Safe(Tick);
         _late = () => Safe(Late);
-        _scene = s => { if (s != ESonsScene.Game) Leave(); };
+        _scene = s => { if (s != ESonsScene.Game) { Started = false; Leave(); } };
         GlobalEvents.OnUpdate.Subscribe(_upd);
         GlobalEvents.OnLateUpdate.Subscribe(_late);
         SdkEvents.OnSonsSceneInitialized.Subscribe(_scene);
@@ -61,10 +70,11 @@ public static class Core
     {
         if (!InGame)
         {
-            if (LocalPlayer.IsInWorld && LocalPlayer.Transform) Enter();
+            if (Ds) InGame = Started;
+            else if (LocalPlayer.IsInWorld && LocalPlayer.Transform) Enter();
             return;
         }
-        if (!LocalPlayer.Transform) return;
+        if (Ds || !LocalPlayer.Transform) return;
         Flight.Tick();
         Flyers.Tick();
         Legend.Tick();
@@ -72,7 +82,7 @@ public static class Core
 
     static void Late()
     {
-        if (!InGame || !LocalPlayer.Transform) return;
+        if (!InGame || Ds || !LocalPlayer.Transform) return;
         Fx.Late();
         Wings.Late();
         Flyers.Late();
@@ -90,6 +100,7 @@ public static class Core
     {
         if (!InGame) return;
         InGame = false;
+        if (Ds) return;
         Flight.Abort();
         Flyers.Clear();
         Wings.Clear();
@@ -159,5 +170,5 @@ public static class Core
         return null;
     }
 
-    public static ulong Me => Online && LocalPlayer.Transform && LocalPlayer.Transform.GetComponent<BoltEntity>() is { } e && e.isAttached ? e.networkId.PackedValue : 1;
+    public static ulong Me => Ds ? 0 : Online && LocalPlayer.Transform && LocalPlayer.Transform.GetComponent<BoltEntity>() is { } e && e.isAttached ? e.networkId.PackedValue : 1;
 }

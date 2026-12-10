@@ -10,25 +10,46 @@ namespace Wingsuit;
 
 public class WingsuitMod : SonsMod, IOnBeforeLoadSaveReceiver
 {
-    public void OnBeforeLoadSave() => Suit.Register();
+    public void OnBeforeLoadSave()
+    {
+        Setup();
+        Suit.Register();
+    }
 
     protected override void OnInitializeMod() => Config.Init();
+
+    bool _setup;
 
     protected override void OnSdkInitialized()
     {
         SettingsRegistry.CreateSettings(this, null, typeof(Config));
-        Suit.Register();
+        Setup();
+    }
+
+    // (A dedicated server never calls OnSdkInitialized: it sets up here. It flies no one and only passes the players'
+    // flights on.)
+    protected override void OnGameStart()
+    {
+        Setup();
+        Core.Started = true;
+    }
+
+    void Setup()
+    {
+        if (_setup) return;
+        _setup = true;
         Core.Boot();
+        Suit.Register();
     }
 
     [DebugCommand("wingsuit_give")]
-    static void Give(string a) => Suit.Give();
+    static void Give(string a) { if (!Core.Ds) Suit.Give(); }
 
     // Up into the air above where you stand (default 150 m above the ground).
     [DebugCommand("wingsuit_drop")]
     static void Drop(string a)
     {
-        if (!LocalPlayer.Transform) return;
+        if (Core.Ds || !LocalPlayer.Transform) return;
         var h = float.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 150;
         var p = LocalPlayer.Transform.position;
         p.y = Mathf.Max(Core.Ground(p), 0) + h;

@@ -47,7 +47,8 @@ public static class Suit
         item._uiData._outlineIcon = item._uiData._icon;
         item._uiData._titlePlural = en[Lang.Title];
         item._type &= ~(Sons.Items.Core.Types.CraftingMaterial | Sons.Items.Core.Types.Droppable);
-        Name();
+        // (A server shows no names.)
+        if (!Core.Ds) Name();
     }
 
     static void Name()

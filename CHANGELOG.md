@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.4
+- Dedicated servers: the mod now loads on a dedicated server, which passes each player's flight on to the others so everyone still sees the wings. Install it on the server and on every player.
+
 ## 1.1.3
 - Settings: the "Controls legend" description now says what it does: it shows the key that opens the wings while you fall.
 

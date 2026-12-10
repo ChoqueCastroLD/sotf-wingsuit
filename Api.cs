@@ -13,7 +13,7 @@ public static class Api
     // Opens the suit at once with this velocity (jumping out of something that flies). False without a suit.
     public static bool Deploy(Vector3 velocity)
     {
-        if (Flight.Flying || !Suit.Owned) return false;
+        if (Core.Ds || Flight.Flying || !Suit.Owned) return false;
         Flight.Begin(velocity, true);
         return Flight.Flying;
     }

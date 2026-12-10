@@ -54,6 +54,8 @@ Normal fall damage does not apply while the suit is open, or just after you land
 
 Every player flies their own suit. Other players see your wings open, your body lie along the flight and bank into turns, and hear the wind as you pass. Landings, crashes and splashes are seen by everyone.
 
+Dedicated servers are supported: install the mod on the server and on every player. The server flies no one itself, it only passes each player's flight on to the others.
+
 ## Settings
 
 In the mod settings menu:
