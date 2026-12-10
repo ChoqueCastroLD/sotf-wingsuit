@@ -1,6 +1,6 @@
 namespace Wingsuit;
 
-// For other mods (the Wright Flyer, the balloon): read through AppDomain data, no reference to this dll needed.
+// For other mods (anything that flies or has a seat): read through AppDomain data, no reference to this dll needed.
 //   var api = AppDomain.CurrentDomain.GetData("wingsuit.api") as Dictionary<string, object>;
 //   (Func<bool>)api["HasSuit"], (Func<bool>)api["Flying"], (Func<Vector3, bool>)api["Deploy"], (Action<Action<bool>>)api["OnFlying"],
 //   (Action)api["Fold"] (1.1.2: closes the suit at once, no harm, for a seat that catches the player mid-air)

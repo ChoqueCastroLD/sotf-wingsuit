@@ -68,7 +68,7 @@ In the mod settings menu:
 
 ## For other mods
 
-Other mods can ask whether the player carries a suit, whether they are flying, and open the suit with a given speed (for jumping out of something that flies), and fold it at once (for a seat that catches the player mid-air, as in the [Wright Flyer](https://sotf-mods.com/)). The functions are shared through `AppDomain.CurrentDomain.GetData("wingsuit.api")`, so no reference to this mod is needed; see `Api.cs`.
+Other mods can ask whether the player carries a suit, whether they are flying, and open the suit with a given speed (for jumping out of something that flies), and fold it at once (for a seat that catches the player mid-air). The functions are shared through `AppDomain.CurrentDomain.GetData("wingsuit.api")`, so no reference to this mod is needed; see `Api.cs`.
 
 ## Install
 
